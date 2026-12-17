@@ -14,7 +14,21 @@
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;background:#05060f;overflow:hidden;position:fixed;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #c{display:block;position:fixed;left:0;top:0;width:100%;height:100%;touch-action:none;outline:none}
-#load{position:fixed;left:0;top:45%;width:100%;text-align:center;color:#5ff2ff;font:700 20px system-ui,sans-serif;pointer-events:none}
+#load{position:fixed;inset:0;z-index:10;display:grid;place-items:center;pointer-events:none;color:#eff7ff;font:500 14px system-ui,sans-serif;background:radial-gradient(ellipse at center,#112330,transparent 68%),#090f19}
+#load section{width:min(82vw,360px);text-align:center}
+#load svg{width:110px;display:block;margin:0 auto 16px}
+#load strong{font-size:clamp(17px,5vw,23px);letter-spacing:.04em}
+#load .row{display:flex;align-items:baseline;justify-content:space-between;font-variant-numeric:tabular-nums}
+#load .status{margin-top:32px;font-size:16px}
+#percent{color:#52e1f7;font-weight:700}
+#progress{display:block;appearance:none;-webkit-appearance:none;border:0;width:100%;height:9px;background:#243d50;border-radius:5px;overflow:hidden;margin:10px 0}
+#progress::-webkit-progress-bar{background:#243d50}
+#progress::-webkit-progress-value{background:#52e1f7}
+#progress::-moz-progress-bar{background:#52e1f7}
+#load .size{color:#a2b9cb;font-size:13px}
+#load.starting progress{animation:pulse 1.1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.45}}
+@media(prefers-reduced-motion:reduce){#load.starting progress{animation:none}}
 #err{position:fixed;left:0;bottom:0;width:100%;max-height:45%;overflow:auto;color:#ff5fa2;background:rgba(5,6,15,.9);font:12px monospace;white-space:pre-wrap;word-break:break-word;z-index:20;-webkit-user-select:text;user-select:text}
 #err:empty{display:none}
 #upd{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:30;padding:8px 14px;border:1px solid #5ff2ff;border-radius:10px;background:rgba(5,6,15,.9);color:#cfe;font:14px system-ui,sans-serif;white-space:nowrap;touch-action:manipulation}
@@ -24,21 +38,91 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#05060f;overflow:
 </style>
 </head>
 <body>
-<div id="load">загрузка…</div>
+<div id="load">
+  <section>
+    <svg aria-hidden="true" viewBox="0 0 110 32" fill="none" stroke-width="2.6">
+      <path stroke="#ffba59" d="M3 16 10 4H24L31 16 24 28H10Z M10 16 17 11 24 16 M10 22 17 17 24 22"/>
+      <path stroke="#52e1f7" d="M42 3H68V29H42Z M49 10H61V18L55 23 49 18Z"/>
+      <g stroke="#63efaf"><circle cx="93" cy="16" r="13"/><path d="M93 9V23M86 16H100"/></g>
+    </svg>
+    <strong>AGAIN &amp; AGAIN &amp; AGAIN</strong>
+    <div class="row status"><span id="phase" role="status">Загрузка игры</span><span id="percent"></span></div>
+    <progress id="progress" aria-labelledby="phase" max="100"></progress>
+    <div class="row size"><span>Размер игры</span><span id="mb">0,0 МБ</span></div>
+  </section>
+</div>
 <canvas id="c"></canvas>
 <div id="err"></div>
 <button id="upd" hidden>Новая версия <code></code> · <b>Обновить</b></button>
 <script type="module">
 // BUILD подставляет deploy.sh при выкладке. Локально ('dev') файлы берутся всегда свежие.
-const BUILD = '8e0f5c9-1217125516';
-const v = BUILD === 'dev' ? Date.now() : BUILD;
+const BUILD = '8e0f5c9-1217130016';
+const ASSETS = '8e0f5c9-1217125516';
+const WASM_BYTES = 73749025;
+const v = BUILD === 'dev' ? Date.now() : ASSETS;
 const el = document.getElementById('load');
-import('./web/again-and-again.js?v=' + v).then((m) => m.default({ module_or_path: './web/again-and-again_bg.wasm?v=' + v }))
-  .then(() => { el.remove(); })
-  .catch((e) => {
-    if (String(e).includes('control flow')) { el.remove(); return; }
-    el.remove(); document.getElementById('err').textContent = 'ОШИБКА ЗАГРУЗКИ: ' + e;
+const bar = document.getElementById('progress');
+const percent = document.getElementById('percent');
+const mb = document.getElementById('mb');
+const formatMB = n => (n / 1e6).toFixed(1).replace('.', ',');
+function showProgress(bytes, total, done = false) {
+  if (total) {
+    const value = done ? 100 : Math.min(99, Math.floor(100 * bytes / total));
+    bar.value = value;
+    percent.textContent = value + '%';
+  }
+  mb.textContent = formatMB(bytes) + (total ? ' / ' + formatMB(total) : '') + ' МБ';
+  if (done) {
+    document.getElementById('phase').textContent = 'Запуск игры…';
+    el.classList.add('starting');
+  }
+}
+
+async function loadGame() {
+  showProgress(0, WASM_BYTES);
+  const [game, response] = await Promise.all([
+    import('./web/again-and-again.js?v=' + v),
+    fetch('./web/again-and-again_bg.wasm?v=' + v)
+  ]);
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  // Fetch уже распаковал gzip. Content-Length в этом случае относится к сжатому файлу.
+  const total = WASM_BYTES || (!response.headers.get('Content-Encoding') && Number(response.headers.get('Content-Length')));
+  showProgress(0, total);
+  if (!response.body) {
+    const data = await response.arrayBuffer();
+    showProgress(data.byteLength, data.byteLength, true);
+    return game.default({ module_or_path: data });
+  }
+  // Отдаём байты в потоковый компилятор сразу, без второй копии всей игры в памяти.
+  const reader = response.body.getReader();
+  let loaded = 0;
+  let frame = 0;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        cancelAnimationFrame(frame);
+        showProgress(loaded, loaded, true);
+        controller.close();
+        return;
+      }
+      loaded += value.byteLength;
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        showProgress(loaded, total);
+      });
+      controller.enqueue(value);
+    },
+    cancel(reason) { return reader.cancel(reason); }
   });
+  const wasm = new Response(stream, {headers: {'Content-Type': 'application/wasm'}});
+  return game.default({ module_or_path: wasm });
+}
+loadGame().catch(e => {
+  if (!String(e).includes('control flow')) {
+    document.getElementById('err').textContent = 'ОШИБКА ЗАГРУЗКИ: ' + e;
+  }
+}).finally(() => el.remove());
 
 // Проверка обновлений: раз в 10 с (пока вкладка видна) читаем version.json мимо кэша браузера
 // и GitHub Pages. Если там другая сборка — показываем кнопку; по нажатию грузим страницу с новым
