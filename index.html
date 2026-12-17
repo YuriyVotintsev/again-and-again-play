@@ -30,7 +30,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#05060f;overflow:
 <button id="upd" hidden>Новая версия <code></code> · <b>Обновить</b></button>
 <script type="module">
 // BUILD подставляет deploy.sh при выкладке. Локально ('dev') файлы берутся всегда свежие.
-const BUILD = '8e0f5c9-1217124150';
+const BUILD = '8e0f5c9-1217125516';
 const v = BUILD === 'dev' ? Date.now() : BUILD;
 const el = document.getElementById('load');
 import('./web/again-and-again.js?v=' + v).then((m) => m.default({ module_or_path: './web/again-and-again_bg.wasm?v=' + v }))
