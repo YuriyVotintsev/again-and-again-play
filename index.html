@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#05060f">
+<link rel="manifest" href="./pwa/manifest.webmanifest">
+<link rel="icon" href="./pwa/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./pwa/icon-180.png">
+<title>Again &amp; Again &amp; Again</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;background:#05060f;overflow:hidden;position:fixed;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#c{display:block;position:fixed;left:0;top:0;width:100%;height:100%;touch-action:none;outline:none}
+#load{position:fixed;left:0;top:45%;width:100%;text-align:center;color:#5ff2ff;font:700 20px system-ui,sans-serif;pointer-events:none}
+#err{position:fixed;left:0;bottom:0;width:100%;max-height:45%;overflow:auto;color:#ff5fa2;background:rgba(5,6,15,.9);font:12px monospace;white-space:pre-wrap;word-break:break-word;z-index:20;-webkit-user-select:text;user-select:text}
+#err:empty{display:none}
+#upd{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:30;padding:8px 14px;border:1px solid #5ff2ff;border-radius:10px;background:rgba(5,6,15,.9);color:#cfe;font:14px system-ui,sans-serif;white-space:nowrap;touch-action:manipulation}
+#upd[hidden]{display:none}
+#upd b{color:#5ff2ff}
+#upd code{color:#8aa;font-size:12px}
+</style>
+</head>
+<body>
+<div id="load">загрузка…</div>
+<canvas id="c"></canvas>
+<div id="err"></div>
+<button id="upd" hidden>Новая версия <code></code> · <b>Обновить</b></button>
+<script type="module">
+// BUILD подставляет deploy.sh при выкладке. Локально ('dev') файлы берутся всегда свежие.
+const BUILD = '8e0f5c9-1217121259';
+const v = BUILD === 'dev' ? Date.now() : BUILD;
+const el = document.getElementById('load');
+import('./web/again-and-again.js?v=' + v).then((m) => m.default({ module_or_path: './web/again-and-again_bg.wasm?v=' + v }))
+  .then(() => { el.remove(); })
+  .catch((e) => {
+    if (String(e).includes('control flow')) { el.remove(); return; }
+    el.remove(); document.getElementById('err').textContent = 'ОШИБКА ЗАГРУЗКИ: ' + e;
+  });
+
+// Проверка обновлений: раз в 10 с (пока вкладка видна) читаем version.json мимо кэша браузера
+// и GitHub Pages. Если там другая сборка — показываем кнопку; по нажатию грузим страницу с новым
+// ?v=, чтобы и index.html пришёл свежий, а не из кэша.
+if (BUILD !== 'dev') {
+  const btn = document.getElementById('upd');
+  let fresh = null;
+  const check = async () => {
+    if (document.visibilityState !== 'visible' || fresh) return;
+    try {
+      const r = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const { build } = await r.json();
+      if (build && build !== BUILD) {
+        fresh = build;
+        btn.querySelector('code').textContent = build;
+        btn.hidden = false;
+      }
+    } catch { /* нет сети */ }
+  };
+  btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  btn.addEventListener('click', () => {
+    const p = new URLSearchParams(location.search);
+    p.set('v', fresh || String(Date.now()));
+    location.replace(location.pathname + '?' + p);
+  });
+  setInterval(check, 10000);
+  document.addEventListener('visibilitychange', check);
+  check();
+}
+</script>
+</body>
+</html>
